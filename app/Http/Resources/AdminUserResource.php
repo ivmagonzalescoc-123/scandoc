@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Models\User;
+use Illuminate\Http\Request;
+
+/**
+ * An account as staff see it.
+ *
+ * @mixin User
+ */
+class AdminUserResource extends UserResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            ...parent::toArray($request),
+            'disabled' => $this->disabled_at !== null,
+            'created_at' => $this->created_at?->toIso8601String(),
+            'can_manage' => $request->user()->canManage($this->resource),
+        ];
+    }
+}
