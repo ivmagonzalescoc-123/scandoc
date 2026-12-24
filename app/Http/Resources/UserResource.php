@@ -25,6 +25,7 @@ class UserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'role' => $this->role->value,
+            'avatar_version' => $this->avatar_version,
             'membership' => [
                 'plan' => $premium ? 'premium' : 'free',
                 'period' => $premium ? $this->plan_period : null,

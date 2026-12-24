@@ -28,12 +28,16 @@ All responses are JSON. Send `Accept: application/json`, and `Authorization: Bea
 | POST 🔒 | `/api/auth/logout` | | 204, revokes this token |
 | GET 🔒 | `/api/me` | | `user` |
 | PATCH 🔒 | `/api/me` | `name` | `user` |
+| PUT 🔒 | `/api/me/password` | `current_password, password (min 8)` | 204, logs out every other device |
+| GET 🔒 | `/api/me/avatar` | | the profile photo (JPEG), or 404 |
+| POST 🔒 | `/api/me/avatar` | `photo` (multipart JPEG, 60 KB at most) | `user` |
+| DELETE 🔒 | `/api/me/avatar` | | `user` |
 | POST 🔒 | `/api/subscription` | `period: monthly \| yearly` | `user` |
 | DELETE 🔒 | `/api/subscription` | | `user` |
 | POST 🔒 | `/api/voucher` | `code` | `user` |
 
-`user` is `{ id, name, email, role, membership: { plan: free|premium, period, expires_at } }`. Permanent Premium has
-no `expires_at`. Register and login are limited to 10 requests per minute per email, and 30 per address.
+`user` is `{ id, name, email, role, avatar_version, membership: { plan: free|premium, period, expires_at } }`. Permanent Premium has
+no `expires_at`. `avatar_version` changes with every new photo and is null without one. Register and login are limited to 10 requests per minute per email, and 30 per address.
 
 ### Staff
 

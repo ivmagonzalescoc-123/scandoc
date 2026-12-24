@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\AvatarController;
+use App\Http\Controllers\Api\PasswordController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\VoucherController;
@@ -17,6 +19,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     Route::get('/me', [ProfileController::class, 'show']);
     Route::patch('/me', [ProfileController::class, 'update']);
+    Route::put('/me/password', [PasswordController::class, 'update'])->middleware('throttle:5,1,password');
+    Route::get('/me/avatar', [AvatarController::class, 'show']);
+    Route::post('/me/avatar', [AvatarController::class, 'store'])->middleware('throttle:10,1,avatar');
+    Route::delete('/me/avatar', [AvatarController::class, 'destroy']);
 
     Route::post('/subscription', [SubscriptionController::class, 'store']);
     Route::delete('/subscription', [SubscriptionController::class, 'destroy']);
