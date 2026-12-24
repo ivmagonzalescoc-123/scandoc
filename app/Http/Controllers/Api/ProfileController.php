@@ -4,22 +4,36 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Models\User;
+use App\Support\AccountMonitor;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ProfileController extends Controller
 {
-    public function show(Request $request): UserResource
+    /**
+     * The app asks for this whenever it opens.
+     */
+    public function show(Request $request, AccountMonitor $monitor): UserResource
     {
+        $monitor->checkIn($request, $request->user());
+
         return new UserResource($request->user());
     }
 
     public function update(Request $request): UserResource
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-        ]);
+        $request->user()->fillName($request->validate(User::nameRules()))->save();
 
-        $request->user()->update($data);
+        return new UserResource($request->user());
+    }
+
+    public function acceptTerms(Request $request): UserResource
+    {
+        $data = $request->validate([
+            'terms_version' => ['required', Rule::in([config('membership.terms_version')])],
+        ], ['terms_version.in' => 'The Terms have changed. Update ScanDoc to read the new ones.']);
+        $request->user()->acceptTerms($data['terms_version'])->save();
 
         return new UserResource($request->user());
     }

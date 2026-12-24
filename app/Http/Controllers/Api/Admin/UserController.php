@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Enums\PlanPeriod;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ActivityResource;
 use App\Http\Resources\AdminUserResource;
+use App\Http\Resources\DeviceResource;
 use App\Http\Resources\SubscriptionEventResource;
+use App\Models\Activity;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -15,9 +18,13 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Random\Randomizer;
 
 class UserController extends Controller
 {
+    /** Letters and digits that are hard to confuse when copied by hand. */
+    private const PASSWORD_CHARACTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $data = $request->validate([
@@ -28,7 +35,7 @@ class UserController extends Controller
         $users = User::query()
             ->when($data['search'] ?? null, function (Builder $query, string $search): void {
                 $term = '%'.addcslashes($search, '%_\\').'%';
-                $query->where(fn (Builder $match) => $match->whereLike('name', $term)->orWhereLike('email', $term));
+                $query->where(fn (Builder $match) => $match->whereLike('name', $term)->orWhereLike('email', $term)->orWhereLike('phone', $term));
             });
 
         match ($data['filter'] ?? 'all') {
@@ -42,23 +49,29 @@ class UserController extends Controller
         return AdminUserResource::collection($users->latest('id')->paginate(30));
     }
 
-    public function overview(): JsonResponse
+    public function overview(Request $request): JsonResponse
     {
         return response()->json([
             'users' => User::count(),
             'new_this_week' => User::where('created_at', '>=', now()->subWeek())->count(),
             'premium' => User::where(fn (Builder $query) => $this->wherePremium($query))->count(),
             'disabled' => User::whereNotNull('disabled_at')->count(),
+            'unusual' => Activity::visibleTo($request->user())->where('unusual', true)
+                ->where('created_at', '>=', now()->subWeek())->count(),
         ]);
     }
 
-    public function show(User $user): JsonResponse
+    public function show(Request $request, User $user): JsonResponse
     {
+        $visible = $request->user()->canMonitor($user);
+
         return response()->json([
             'user' => new AdminUserResource($user),
             'events' => SubscriptionEventResource::collection(
                 $user->subscriptionEvents()->with(['user', 'actor', 'voucher'])->latest('id')->limit(20)->get()
             ),
+            'devices' => DeviceResource::collection($visible ? $user->devices()->latest('last_seen_at')->limit(10)->get() : []),
+            'activities' => ActivityResource::collection($visible ? $user->activities()->with('user')->latest('id')->limit(10)->get() : []),
         ]);
     }
 
@@ -67,17 +80,47 @@ class UserController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $forStaff = in_array($request->input('role'), [UserRole::Admin->value, UserRole::Moderator->value], true);
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            ...User::nameRules(),
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', Password::min(8)],
+            'password' => ['required', 'string', Password::defaults(), $forStaff ? 'min:12' : 'min:8'],
             'role' => ['required', Rule::enum(UserRole::class)],
         ]);
 
-        $user = new User($data);
-        $user->forceFill(['role' => $data['role']])->save();
+        $user = new User(['email' => $data['email'], 'password' => $data['password']]);
+        $user->fillName($data)->forceFill(['role' => $data['role']])->save();
 
         return (new AdminUserResource($user))->response()->setStatusCode(201);
+    }
+
+    /**
+     * Changes someone's name. Their email stays theirs to log in with.
+     */
+    public function update(Request $request, User $user): AdminUserResource
+    {
+        $this->authorizeManaging($request, $user);
+        $user->fillName($request->validate(User::nameRules()))->save();
+
+        return new AdminUserResource($user);
+    }
+
+    /**
+     * Replaces a forgotten password with a random one, shown only in this
+     * response, and logs the user out everywhere.
+     */
+    public function resetPassword(Request $request, User $user): JsonResponse
+    {
+        $this->authorizeManaging($request, $user);
+
+        $password = (new Randomizer)->getBytesFromString(self::PASSWORD_CHARACTERS, 12);
+
+        DB::transaction(function () use ($user, $password): void {
+            $user->update(['password' => $password]);
+            $user->tokens()->delete();
+        });
+
+        return response()->json(['password' => $password])->header('Cache-Control', 'no-store');
     }
 
     public function updateStatus(Request $request, User $user): AdminUserResource

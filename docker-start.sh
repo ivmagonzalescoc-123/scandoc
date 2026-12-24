@@ -11,6 +11,8 @@ php artisan config:cache
 php artisan route:cache
 php artisan migrate --force
 php artisan app:create-first-admin
+# Deletes activity older than the privacy policy allows, and unfinished sign-ups.
+php artisan model:prune || true
 chown -R www-data:www-data storage bootstrap/cache
 
 exec apache2-foreground

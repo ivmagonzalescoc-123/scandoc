@@ -19,6 +19,8 @@ class AdminUserResource extends UserResource
     {
         return [
             ...parent::toArray($request),
+            'phone' => $request->user()->canMonitor($this->resource) ? $this->phone : null,
+            'email_verified' => $this->email_verified_at !== null,
             'disabled' => $this->disabled_at !== null,
             'created_at' => $this->created_at?->toIso8601String(),
             'can_manage' => $request->user()->canManage($this->resource),

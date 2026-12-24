@@ -23,6 +23,8 @@ class AdminTest extends TestCase
         }
         $this->postJson('/api/admin/vouchers', ['period' => 'permanent', 'max_uses' => 1])->assertForbidden();
         $this->patchJson("/api/admin/users/{$other->id}/membership", ['plan' => 'permanent'])->assertForbidden();
+        $this->patchJson("/api/admin/users/{$other->id}", ['name' => 'Hacked'])->assertForbidden();
+        $this->postJson("/api/admin/users/{$other->id}/password")->assertForbidden();
     }
 
     public function test_moderators_cannot_see_revenue_or_manage_staff(): void
@@ -43,6 +45,8 @@ class AdminTest extends TestCase
         $this->patchJson("/api/admin/users/{$user->id}/role", ['role' => 'admin'])->assertForbidden();
         $this->postJson('/api/admin/users', [])->assertForbidden();
         foreach ([$admin, $moderator, User::factory()->moderator()->create()] as $staff) {
+            $this->patchJson("/api/admin/users/{$staff->id}", ['name' => 'Hacked'])->assertForbidden();
+            $this->postJson("/api/admin/users/{$staff->id}/password")->assertForbidden();
             $this->patchJson("/api/admin/users/{$staff->id}/status", ['disabled' => true])->assertForbidden();
             $this->patchJson("/api/admin/users/{$staff->id}/membership", ['plan' => 'monthly'])->assertForbidden();
         }
@@ -78,6 +82,35 @@ class AdminTest extends TestCase
 
         $this->patchJson("/api/admin/users/{$user->id}/status", ['disabled' => false])->assertOk();
         $this->postJson('/api/auth/login', $credentials)->assertOk();
+    }
+
+    public function test_staff_change_a_name_but_not_the_email(): void
+    {
+        $user = User::factory()->create(['email' => 'ana@example.com']);
+        Sanctum::actingAs(User::factory()->moderator()->create());
+
+        $this->patchJson("/api/admin/users/{$user->id}", ['name' => 'Ana Cruz', 'email' => 'new@example.com', 'role' => 'admin'])
+            ->assertOk()->assertJsonPath('name', 'Ana Cruz')->assertJsonPath('email', 'ana@example.com')->assertJsonPath('role', 'user');
+        $this->assertSame('ana@example.com', $user->fresh()->email);
+        $this->patchJson("/api/admin/users/{$user->id}", ['name' => ''])->assertUnprocessable();
+    }
+
+    public function test_staff_give_a_user_a_random_password(): void
+    {
+        $user = User::factory()->create(['password' => 'forgotten-pass']);
+        $user->createToken('phone');
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $reset = fn (): string => $this->postJson("/api/admin/users/{$user->id}/password")->assertOk()->json('password');
+        $login = fn (string $password) => $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => $password, 'device_name' => 'x']);
+
+        $first = $reset();
+        $this->assertSame(0, $user->tokens()->count());
+        $second = $reset();
+
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{12}$/', $second);
+        $this->assertNotSame($first, $second);
+        $login('forgotten-pass')->assertUnprocessable();
+        $login($second)->assertOk();
     }
 
     public function test_a_token_of_a_disabled_account_is_refused(): void
@@ -116,7 +149,7 @@ class AdminTest extends TestCase
 
         $this->patchJson("/api/admin/users/{$user->id}/role", ['role' => 'moderator'])->assertOk()->assertJsonPath('role', 'moderator');
         $this->postJson('/api/admin/users', [
-            'name' => 'Second', 'email' => 'second@example.com', 'password' => 'secret-pass', 'role' => 'admin',
+            'name' => 'Second', 'email' => 'second@example.com', 'password' => 'secret-pass-12', 'role' => 'admin',
         ])->assertCreated()->assertJsonPath('role', 'admin');
 
         $this->patchJson("/api/admin/users/{$admin->id}/role", ['role' => 'user'])->assertForbidden();
@@ -125,11 +158,9 @@ class AdminTest extends TestCase
 
     public function test_nobody_can_choose_their_own_role(): void
     {
-        $this->postJson('/api/auth/register', [
-            'name' => 'Eve', 'email' => 'eve@example.com', 'password' => 'secret-pass', 'device_name' => 'x', 'role' => 'admin',
-        ])->assertCreated()->assertJsonPath('user.role', 'user');
+        $this->postJson('/api/auth/register', $this->signUp(['role' => 'admin']))->assertCreated()->assertJsonPath('user.role', 'user');
 
-        Sanctum::actingAs($user = User::where('email', 'eve@example.com')->sole());
+        Sanctum::actingAs($user = User::where('email', 'ana@example.com')->sole());
         $this->patchJson('/api/me', ['name' => 'Eve', 'role' => 'admin'])->assertOk();
         $this->assertSame(UserRole::User, $user->fresh()->role);
     }

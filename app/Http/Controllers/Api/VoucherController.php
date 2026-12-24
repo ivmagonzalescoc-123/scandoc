@@ -26,7 +26,9 @@ class VoucherController extends Controller
 
             $error = match (true) {
                 $voucher === null => 'This voucher code isn’t valid.',
-                $user->subscriptionEvents()->where('voucher_id', $voucher->id)->exists() => 'You have already used this voucher.',
+                // Locked to read the latest rows. TiDB could otherwise miss a redemption
+                // that just finished, and the unique index would turn it into an error.
+                $user->subscriptionEvents()->where('voucher_id', $voucher->id)->lockForUpdate()->first() !== null => 'You have already used this voucher.',
                 ! $voucher->isRedeemable() => 'This voucher has expired or has already been used.',
                 $user->isPermanentlyPremium() => 'You already have permanent Premium.',
                 default => null,

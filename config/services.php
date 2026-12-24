@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    // The Gmail account that sends the sign-up codes. See "Email codes" in the README.
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+        'refresh_token' => env('GOOGLE_REFRESH_TOKEN'),
+    ],
+
 ];

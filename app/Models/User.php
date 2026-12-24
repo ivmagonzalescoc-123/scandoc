@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'password'])]
@@ -45,6 +46,7 @@ class User extends Authenticatable
             'plan_expires_at' => 'datetime',
             'role' => UserRole::class,
             'disabled_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
         ];
     }
 
@@ -62,6 +64,63 @@ class User extends Authenticatable
     public function avatar(): HasOne
     {
         return $this->hasOne(UserAvatar::class);
+    }
+
+    /**
+     * @return HasMany<Device, $this>
+     */
+    public function devices(): HasMany
+    {
+        return $this->hasMany(Device::class);
+    }
+
+    /**
+     * @return HasMany<Activity, $this>
+     */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(Activity::class);
+    }
+
+    /**
+     * Rules for changing a name: the first and last name, or a full name.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function nameRules(): array
+    {
+        return [
+            'first_name' => ['required_without:name', 'string', 'max:100', 'regex:/\p{L}/u'],
+            'last_name' => ['required_with:first_name', 'string', 'max:100', 'regex:/\p{L}/u'],
+            'name' => ['required_without:first_name', 'string', 'max:200'],
+        ];
+    }
+
+    /**
+     * Keeps the full name and its parts the same.
+     *
+     * @param  array{first_name?: string, last_name?: string, name?: string}  $data
+     */
+    public function fillName(array $data): static
+    {
+        $first = $data['first_name'] ?? (str_contains($data['name'], ' ') ? Str::beforeLast($data['name'], ' ') : $data['name']);
+        $last = $data['last_name'] ?? (str_contains($data['name'] ?? '', ' ') ? Str::afterLast($data['name'], ' ') : null);
+
+        return $this->forceFill([
+            'first_name' => Str::limit(trim($first), 100, ''),
+            'last_name' => $last === null ? null : Str::limit(trim($last), 100, ''),
+            'name' => trim("$first $last"),
+        ]);
+    }
+
+    public function acceptTerms(string $version): static
+    {
+        return $this->forceFill(['terms_version' => $version, 'terms_accepted_at' => now()]);
+    }
+
+    public function hasAcceptedTerms(): bool
+    {
+        return $this->terms_version === config('membership.terms_version');
     }
 
     /**
@@ -98,6 +157,15 @@ class User extends Authenticatable
         }
 
         return $this->isAdmin() || ($this->role === UserRole::Moderator && ! $user->isStaff());
+    }
+
+    /**
+     * Whether this staff member may see the phone number, devices and activity
+     * of an account.
+     */
+    public function canMonitor(User $user): bool
+    {
+        return $this->isAdmin() || $this->is($user) || $this->canManage($user);
     }
 
     /**

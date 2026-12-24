@@ -13,12 +13,7 @@ class ApiTest extends TestCase
 
     public function test_register_returns_token_and_free_membership(): void
     {
-        $response = $this->postJson('/api/auth/register', [
-            'name' => 'Ana Cruz',
-            'email' => 'ana@example.com',
-            'password' => 'secret-pass',
-            'device_name' => 'iPhone',
-        ]);
+        $response = $this->postJson('/api/auth/register', $this->signUp());
 
         $response->assertCreated()
             ->assertJsonStructure(['token', 'user' => ['id', 'name', 'email', 'membership']])
@@ -29,12 +24,7 @@ class ApiTest extends TestCase
     {
         User::factory()->create(['email' => 'ana@example.com']);
 
-        $this->postJson('/api/auth/register', [
-            'name' => 'Ana',
-            'email' => 'ana@example.com',
-            'password' => 'short',
-            'device_name' => 'iPhone',
-        ])->assertUnprocessable()->assertJsonValidationErrors(['email', 'password']);
+        $this->postJson('/api/auth/register', $this->signUp(['password' => 'short']))->assertUnprocessable()->assertJsonValidationErrors(['email', 'password']);
     }
 
     public function test_login_with_correct_and_wrong_password(): void

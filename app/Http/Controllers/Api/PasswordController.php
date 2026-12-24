@@ -19,7 +19,7 @@ class PasswordController extends Controller
     {
         $data = $request->validate([
             'current_password' => ['required', 'string'],
-            'password' => ['required', 'string', Password::min(8), 'different:current_password'],
+            'password' => ['required', 'string', Password::defaults(), $request->user()->isStaff() ? 'min:12' : 'min:8', 'different:current_password'],
         ], ['password.different' => 'Choose a password that is different from the current one.']);
 
         $user = $request->user();
