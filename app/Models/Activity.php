@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 
 /**
  * A sign-up, a login, or something unusual. The privacy policy promises that
@@ -48,6 +49,21 @@ class Activity extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Whether this is a login on a phone the account was not used on before.
+     * The first phone of an account is not new. An unknown phone always counts
+     * as new, because the real app says which phone it is on.
+     *
+     * @param  Collection<int, Device>  $phones  Every phone of the account.
+     */
+    public function isOnNewPhone(Collection $phones): bool
+    {
+        [$same, $others] = $phones->filter(fn (Device $phone) => $phone->created_at->isBefore($this->created_at))
+            ->partition(fn (Device $phone) => $phone->identifier === $this->device);
+
+        return $this->type === ActivityType::Login && $same->isEmpty() && $others->isNotEmpty();
     }
 
     /**

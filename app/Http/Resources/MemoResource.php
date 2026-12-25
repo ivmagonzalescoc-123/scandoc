@@ -20,6 +20,8 @@ class MemoResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title,
             'body' => $this->body,
+            // Null if they are not staff anymore.
+            'from' => $this->creator?->isStaff() ? $this->creator->role->value : null,
             'created_at' => $this->created_at->toIso8601String(),
         ];
     }

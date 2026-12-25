@@ -103,6 +103,7 @@ class PasswordResetController extends Controller
             $user->tokens()->delete();
         });
 
+        $this->monitor->record(ActivityType::PasswordChanged, $request, $user);
         $this->monitor->record(ActivityType::Login, $request, $user);
         $this->monitor->checkIn($request, $user);
 

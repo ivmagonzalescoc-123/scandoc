@@ -35,7 +35,7 @@ class News
                         ...$discount->only(['name', 'percent', 'period', 'first_time_only']),
                         'ends_at' => $discount->ends_at?->toIso8601String(),
                     ])->all(),
-                'memos' => MemoResource::collection(Memo::latest('id')->limit(20)->get())->resolve(),
+                'memos' => MemoResource::collection(Memo::with('creator')->latest('id')->limit(20)->get())->resolve(),
                 'banners' => BannerResource::collection(Banner::active()->latest('id')->limit(5)->get(Banner::DETAILS))->resolve(),
                 'release' => $release === null ? null : (new ReleaseResource($release))->resolve(),
             ];

@@ -152,6 +152,55 @@ class MonitoringTest extends TestCase
         $this->assertSame(['many_accounts', 'password_guessing'], $this->unusual());
     }
 
+    public function test_people_see_their_own_logins_and_which_phone_is_new(): void
+    {
+        $ana = User::factory()->create();
+        $this->login($ana, $this->phone('a'))->assertOk();
+        $this->travel(1)->days();
+        $this->login($ana, $this->phone('a'))->assertOk();
+        $this->login($ana, $this->phone('b', ['X-Device-Name' => 'Oppo A18', 'CF-Connecting-IP' => '10.0.0.2']), 'wrong')->assertUnprocessable();
+        $this->login($ana, $this->phone('b', ['X-Device-Name' => 'Oppo A18', 'CF-Connecting-IP' => '10.0.0.2']))->assertOk();
+        $this->travel(1)->hours();
+        $this->login($ana, $this->phone('b'))->assertOk();
+        // Without saying which phone it is, so not with the real app.
+        $this->login($ana, ['CF-Connecting-IP' => '10.0.0.3'])->assertOk();
+        $this->login(User::factory()->create(), $this->phone('a'))->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $logins = $this->withToken($ana->createToken('x')->plainTextToken)->getJson('/api/me/logins', $this->phone('a'))
+            ->assertOk()->assertJsonPath('meta.total', 6)->assertJsonMissingPath('data.0.device');
+        $this->assertSame([
+            ['login', true, false, null],
+            ['login', false, false, 'Samsung SM-A546E, Android 14'],
+            ['login', true, false, 'Oppo A18'],
+            ['login_failed', false, false, 'Oppo A18'],
+            ['login', false, true, 'Samsung SM-A546E, Android 14'],
+            ['login', false, true, 'Samsung SM-A546E, Android 14'],
+        ], array_map(fn (array $l) => [$l['type'], $l['new_phone'], $l['this_phone'], $l['device_name']], $logins->json('data')));
+        $logins->assertJsonPath('data.2.ip', '10.0.0.2');
+    }
+
+    public function test_people_see_password_guessing_but_not_what_staff_look_for(): void
+    {
+        $eve = User::factory()->create();
+        $this->open($eve, $this->phone('a', ['X-App-Signature' => 'changed', 'X-Premium-Uses' => '0']))->assertOk();
+        $this->travel(1)->hours();
+        $this->open($eve, $this->phone('a', ['X-App-Signature' => 'changed', 'X-Premium-Uses' => '9']))->assertOk();
+        $this->assertSame(['modified_app', 'premium_without_access'], $this->unusual());
+        $this->getJson('/api/me/logins')->assertOk()->assertJsonCount(0, 'data');
+
+        for ($try = 1; $try <= 10; $try++) {
+            $this->login($eve, $this->phone('d', ['CF-Connecting-IP' => "10.0.0.$try"]), 'wrong');
+            $this->travel(2)->minutes();
+        }
+        $this->getJson('/api/me/logins')->assertJsonCount(11, 'data')
+            ->assertJsonPath('data.0.type', 'password_guessing')->assertJsonPath('data.0.unusual', true)
+            ->assertJsonPath('data.1.type', 'login_failed')->assertJsonPath('data.1.unusual', false);
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken('')->getJson('/api/me/logins')->assertUnauthorized();
+    }
+
     public function test_a_blocked_phone_is_logged_out_and_kept_out(): void
     {
         $eve = User::factory()->create();

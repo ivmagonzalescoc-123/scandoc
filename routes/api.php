@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AvatarController;
+use App\Http\Controllers\Api\LoginHistoryController;
 use App\Http\Controllers\Api\NewsController;
 use App\Http\Controllers\Api\PasswordController;
 use App\Http\Controllers\Api\PasswordResetController;
@@ -34,6 +35,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api', RefuseBlocked::clas
     Route::patch('/me', [ProfileController::class, 'update']);
     Route::post('/me/terms', [ProfileController::class, 'acceptTerms']);
     Route::put('/me/password', [PasswordController::class, 'update'])->middleware('throttle:5,1,password');
+    Route::get('/me/logins', [LoginHistoryController::class, 'index']);
     Route::get('/me/avatar', [AvatarController::class, 'show']);
     Route::post('/me/avatar', [AvatarController::class, 'store'])->middleware('throttle:10,1,avatar');
     Route::delete('/me/avatar', [AvatarController::class, 'destroy']);

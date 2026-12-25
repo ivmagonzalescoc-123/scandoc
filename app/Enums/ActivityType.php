@@ -7,6 +7,7 @@ enum ActivityType: string
     case Registered = 'registered';
     case Login = 'login';
     case LoginFailed = 'login_failed';
+    case PasswordChanged = 'password_changed';
 
     /** A blocked phone or address tried to get in. */
     case Blocked = 'blocked';
@@ -25,6 +26,6 @@ enum ActivityType: string
 
     public function isUnusual(): bool
     {
-        return ! in_array($this, [self::Registered, self::Login, self::LoginFailed], true);
+        return ! in_array($this, [self::Registered, self::Login, self::LoginFailed, self::PasswordChanged], true);
     }
 }

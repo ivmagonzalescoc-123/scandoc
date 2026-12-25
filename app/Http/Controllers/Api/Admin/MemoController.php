@@ -14,7 +14,7 @@ class MemoController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
-        return MemoResource::collection(Memo::latest('id')->paginate(30));
+        return MemoResource::collection(Memo::with('creator')->latest('id')->paginate(30));
     }
 
     public function store(Request $request): JsonResponse

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ActivityType;
 use App\Http\Controllers\Controller;
+use App\Support\AccountMonitor;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +17,7 @@ class PasswordController extends Controller
     /**
      * Changes the password and logs out every other device.
      */
-    public function update(Request $request): Response
+    public function update(Request $request, AccountMonitor $monitor): Response
     {
         $data = $request->validate([
             'current_password' => ['required', 'string'],
@@ -34,6 +36,8 @@ class PasswordController extends Controller
             $user->update(['password' => $data['password']]);
             $user->tokens()->whereKeyNot($user->currentAccessToken()->getKey())->delete();
         });
+
+        $monitor->record(ActivityType::PasswordChanged, $request, $user);
 
         return response()->noContent();
     }

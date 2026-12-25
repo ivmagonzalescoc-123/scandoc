@@ -28,13 +28,14 @@ All responses are JSON. Send `Accept: application/json`, and `Authorization: Bea
 | POST | `/api/auth/login` | `email, password, device_name` | `{ token, user }` |
 | POST | `/api/auth/password/forgot` | `email` | 202 `{ reset, email }` and a code by email. The same answer for an email without an account; 503 while [Email codes](#email-codes) are not set up |
 | POST | `/api/auth/password/reset` | `reset, code, password (min 8), device_name` | `{ token, user }`, logs out every other device |
-| GET | `/api/news` | | `{ prices, memos, banners, release }`, what the app shows when it opens. With a token the prices are for that person and memos are included |
+| GET | `/api/news` | | `{ prices, memos, notices, banners, release }`, what the app shows when it opens. With a token the prices are for that person, and memos and their own [notices](#notices) are included |
 | GET | `/api/banners/{id}` | | the picture (JPEG) |
 | POST 🔒 | `/api/auth/logout` | | 204, revokes this token |
 | GET 🔒 | `/api/me` | | `user` |
 | PATCH 🔒 | `/api/me` | `first_name, last_name` | `user` |
 | POST 🔒 | `/api/me/terms` | `terms_version` | `user` |
 | PUT 🔒 | `/api/me/password` | `current_password, password (min 8)` | 204, logs out every other device |
+| GET 🔒 | `/api/me/logins` | | the person's own sign-up, logins and wrong passwords, newest first, 30 per page: `type, unusual, ip, device_name, this_phone, new_phone, created_at` |
 | GET 🔒 | `/api/me/avatar` | | the profile photo (JPEG), or 404 |
 | POST 🔒 | `/api/me/avatar` | `photo` (multipart JPEG, 60 KB at most) | `user` |
 | DELETE 🔒 | `/api/me/avatar` | | `user` |
@@ -84,6 +85,13 @@ server's own file cache, and forgotten as soon as staff change something. One se
 than one, a change could take up to a minute to show everywhere, and the limits on logins would count per server: then set
 `CACHE_STORE` to a shared cache.
 
+### Notices
+
+`Notices` tells people what changed on their own account: their Premium, a login on a new phone, password guessing and a
+changed password. They are made from `subscription_events`, `activities` and the end date of Premium each time, so there is no
+table of notices and no job that sends them. The last 90 days count, with 30 at most. A login isn't shown on the phone it
+was made on. The app fills in `{date}` in its own time zone, and `open` names the screen a tap leads to.
+
 ### Activity and blocks
 
 The app describes the phone in headers (`X-Device-Id`, model, version, signature), only for people who agreed to the
@@ -94,6 +102,9 @@ terms. `AccountMonitor` records sign-ups and logins with the address and the pho
 - 3 or more accounts on one phone;
 - many wrong passwords;
 - a blocked phone or address that tries again.
+
+People see their own logins, wrong passwords and password guessing (`LoginHistoryController`), but not the other signs above,
+which would warn whoever cheats. A login counts as a new phone when the account was used before, but not on that phone.
 
 These are hints, because a changed app can send anything. What an account may do is always decided from the database.
 Android hides MAC addresses, so phones are blocked by an ID that survives reinstalling the app, but not a factory reset
