@@ -9,6 +9,7 @@ use App\Mail\VerificationCode;
 use App\Models\PendingRegistration;
 use App\Models\User;
 use App\Support\AccountMonitor;
+use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -33,19 +34,18 @@ class RegistrationController extends Controller
     {
         abort_if($request->has('name') && ! $request->has('first_name'), 422, 'Update ScanDoc to create an account.');
 
-        $request->merge(['phone' => $this->internationalPhone($request->input('phone'))]);
+        $request->merge(['phone' => Phone::international($request->input('phone'))]);
         $data = $request->validate([
             'first_name' => ['required', ...User::NAME],
             'last_name' => ['required', ...User::NAME],
-            // Philippine mobile numbers are 9 and nine more digits. The app checks the length for every country.
-            'phone' => ['required', 'string', 'regex:/^\+(?:639\d{9}|(?!63)[1-9]\d{7,14})$/D'],
+            'phone' => Phone::rules(),
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', Password::defaults()],
             'terms_version' => ['required', Rule::in([config('membership.terms_version')])],
             'device_name' => ['required', 'string', 'max:255'],
         ], [
             ...User::NAME_MESSAGES,
-            'phone.regex' => 'Enter a mobile number like 0917 123 4567, or one that starts with + and the country code.',
+            ...Phone::MESSAGES,
             'terms_version.required' => 'Agree to the Terms and Privacy Policy to sign up.',
             'terms_version.in' => 'The Terms have changed. Update ScanDoc to sign up.',
         ]);
@@ -102,8 +102,10 @@ class RegistrationController extends Controller
     private function createAccount(Request $request, array $data, string $deviceName, bool $emailVerified): JsonResponse
     {
         $user = new User(['email' => $data['email'], 'password' => $data['password']]);
+        // Someone else can take the number while the code is on its way. The account is made without it then.
+        $phone = $data['phone'] ?? null;
         $user->fillName($data)->acceptTerms($data['terms_version'])->forceFill([
-            'phone' => $data['phone'],
+            'phone' => $phone === null || User::where('phone', $phone)->exists() ? null : $phone,
             'email_verified_at' => $emailVerified ? now() : null,
         ])->save();
 
@@ -114,16 +116,5 @@ class RegistrationController extends Controller
             'token' => $user->createToken($deviceName)->plainTextToken,
             'user' => new UserResource($user),
         ], 201);
-    }
-
-    /**
-     * Turns "0917 123 4567" into "+639171234567". Numbers from elsewhere need
-     * their country code.
-     */
-    private function internationalPhone(mixed $phone): string
-    {
-        $digits = preg_replace('/[\s().-]+/', '', is_string($phone) ? $phone : '');
-
-        return (string) preg_replace(['/^(?:0|63|0063)(9\d{9})$/', '/^00/'], ['+63$1', '+'], $digits);
     }
 }

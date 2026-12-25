@@ -23,7 +23,7 @@ All responses are JSON. Send `Accept: application/json`, and `Authorization: Bea
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/auth/register` | `first_name, last_name, phone, email, password (min 8), terms_version, device_name` | 202 `{ sign_up, email }` and a code by email; or 201 `{ token, user }` while [Email codes](#email-codes) are not set up |
+| POST | `/api/auth/register` | `first_name, last_name, phone (optional), email, password (min 8), terms_version, device_name` | 202 `{ sign_up, email }` and a code by email; or 201 `{ token, user }` while [Email codes](#email-codes) are not set up |
 | POST | `/api/auth/register/verify` | `sign_up, code` | 201 `{ token, user }` |
 | POST | `/api/auth/login` | `email, password, device_name` | `{ token, user }` |
 | POST | `/api/auth/password/forgot` | `email` | 202 `{ reset, email }` and a code by email. The same answer for an email without an account; 503 while [Email codes](#email-codes) are not set up |
@@ -34,6 +34,7 @@ All responses are JSON. Send `Accept: application/json`, and `Authorization: Bea
 | GET 🔒 | `/api/me` | | `user` |
 | PATCH 🔒 | `/api/me` | `first_name, last_name` | `user` |
 | POST 🔒 | `/api/me/terms` | `terms_version` | `user` |
+| PUT 🔒 | `/api/me/phone` | `phone`, or null to remove it | `user`; 422 when another account uses the number |
 | PUT 🔒 | `/api/me/password` | `current_password, password (min 8)` | 204, logs out every other device |
 | GET 🔒 | `/api/me/logins` | | the person's own sign-up, logins and wrong passwords, newest first, 30 per page: `type, unusual, ip, device_name, this_phone, new_phone, created_at` |
 | GET 🔒 | `/api/me/avatar` | | the profile photo (JPEG), or 404 |

@@ -33,6 +33,8 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api', RefuseBlocked::clas
 
     Route::get('/me', [ProfileController::class, 'show']);
     Route::patch('/me', [ProfileController::class, 'update']);
+    // Few tries, because the answer tells if a number has an account.
+    Route::put('/me/phone', [ProfileController::class, 'updatePhone'])->middleware('throttle:20,60,phone');
     Route::post('/me/terms', [ProfileController::class, 'acceptTerms']);
     Route::put('/me/password', [PasswordController::class, 'update'])->middleware('throttle:5,1,password');
     Route::get('/me/logins', [LoginHistoryController::class, 'index']);

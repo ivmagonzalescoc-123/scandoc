@@ -140,9 +140,9 @@ class RegistrationTest extends TestCase
         $this->assertNotNull(User::sole()->terms_accepted_at);
     }
 
-    public function test_every_detail_and_the_agreement_are_needed(): void
+    public function test_every_detail_but_the_number_and_the_agreement_are_needed(): void
     {
-        foreach (['first_name', 'last_name', 'phone', 'email', 'password', 'terms_version'] as $field) {
+        foreach (['first_name', 'last_name', 'email', 'password', 'terms_version'] as $field) {
             $this->postJson('/api/auth/register', $this->signUp([$field => '']))->assertJsonValidationErrors($field);
         }
         $this->travel(2)->minutes();
@@ -159,6 +159,45 @@ class RegistrationTest extends TestCase
         $this->postJson('/api/auth/register', ['name' => 'Old App', 'email' => 'old@example.com', 'password' => 'secret-pass', 'device_name' => 'x'])
             ->assertUnprocessable()->assertJsonPath('message', 'Update ScanDoc to create an account.');
         $this->assertSame(0, User::count());
+    }
+
+    public function test_a_number_is_optional_and_belongs_to_one_account(): void
+    {
+        foreach ([null, '', ' '] as $i => $none) {
+            $this->postJson('/api/auth/register', $this->signUp(['phone' => $none, 'email' => "a$i@example.com"]))
+                ->assertCreated()->assertJsonPath('user.phone', null);
+        }
+        $this->postJson('/api/auth/register', $this->signUp())->assertCreated()->assertJsonPath('user.phone', '+639171234567');
+        $this->postJson('/api/auth/register', $this->signUp(['phone' => '+63 917 123 4567', 'email' => 'other@example.com']))
+            ->assertJsonValidationErrors(['phone' => 'Another account already uses this number.']);
+    }
+
+    public function test_a_number_taken_while_the_code_is_on_its_way_is_left_out(): void
+    {
+        $this->connectGmail();
+        Mail::fake();
+        $ana = $this->requestCode();
+        $without = $this->requestCode(['phone' => null, 'email' => 'none@example.com']);
+        User::factory()->create()->forceFill(['phone' => '+639171234567'])->save();
+
+        $this->verify(...$ana)->assertCreated()->assertJsonPath('user.phone', null);
+        $this->verify(...$without)->assertCreated()->assertJsonPath('user.phone', null);
+    }
+
+    public function test_people_add_change_and_remove_their_number_later(): void
+    {
+        [$ana, $ben] = User::factory()->count(2)->create();
+        $as = fn (User $user) => $this->actingAs($user);
+        $as($ana)->putJson('/api/me/phone', ['phone' => '0917 123 4567'])->assertOk()->assertJsonPath('phone', '+639171234567');
+        // Saving the same number again is fine for its owner only.
+        $as($ana)->putJson('/api/me/phone', ['phone' => '+639171234567'])->assertOk();
+        $as($ben)->putJson('/api/me/phone', ['phone' => '0917-123-4567'])
+            ->assertJsonValidationErrors(['phone' => 'Another account already uses this number.']);
+        $as($ben)->putJson('/api/me/phone', ['phone' => '0917 123'])->assertJsonValidationErrors('phone');
+        $this->assertNull($ben->fresh()->phone);
+
+        $as($ana)->putJson('/api/me/phone', ['phone' => null])->assertOk()->assertJsonPath('phone', null);
+        $as($ben)->putJson('/api/me/phone', ['phone' => '0917 123 4567'])->assertOk()->assertJsonPath('phone', '+639171234567');
     }
 
     public function test_real_names_and_numbers_from_elsewhere_are_accepted(): void
