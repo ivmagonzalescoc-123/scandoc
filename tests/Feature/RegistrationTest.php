@@ -146,14 +146,27 @@ class RegistrationTest extends TestCase
             $this->postJson('/api/auth/register', $this->signUp([$field => '']))->assertJsonValidationErrors($field);
         }
         $this->travel(2)->minutes();
-        foreach (['12345', '0917 123', '+0917123456789', 'phone', ['0917']] as $phone) {
+        foreach (['12345', '0917 123', '+0917123456789', 'phone', ['0917'], '0917 123 45678', '+63 917 123 456', '+63 2 8123 4567'] as $phone) {
+            $this->travel(1)->minutes();
             $this->postJson('/api/auth/register', $this->signUp(['phone' => $phone]))->assertJsonValidationErrors('phone');
+        }
+        $this->travel(2)->minutes();
+        foreach (['Ana1', 'Ana@home', '<b>Ana</b>', '...', str_repeat('a', 101)] as $name) {
+            $this->postJson('/api/auth/register', $this->signUp(['first_name' => $name]))->assertJsonValidationErrors('first_name');
         }
         $this->postJson('/api/auth/register', $this->signUp(['terms_version' => 'old']))->assertJsonValidationErrors('terms_version');
         $this->travel(2)->minutes();
         $this->postJson('/api/auth/register', ['name' => 'Old App', 'email' => 'old@example.com', 'password' => 'secret-pass', 'device_name' => 'x'])
             ->assertUnprocessable()->assertJsonPath('message', 'Update ScanDoc to create an account.');
         $this->assertSame(0, User::count());
+    }
+
+    public function test_real_names_and_numbers_from_elsewhere_are_accepted(): void
+    {
+        foreach ([['María-José', 'O’Neil Jr.', '+65 8123 4567', '+6581234567'], ['Ñoño', "D'Cruz", '639171234567', '+639171234567']] as $i => [$first, $last, $phone, $saved]) {
+            $this->postJson('/api/auth/register', $this->signUp(['first_name' => $first, 'last_name' => $last, 'phone' => $phone, 'email' => "a$i@example.com"]))
+                ->assertCreated()->assertJsonPath('user.name', "$first $last")->assertJsonPath('user.phone', $saved);
+        }
     }
 
     public function test_accounts_from_before_agree_later(): void

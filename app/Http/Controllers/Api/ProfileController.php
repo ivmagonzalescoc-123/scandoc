@@ -23,7 +23,7 @@ class ProfileController extends Controller
 
     public function update(Request $request): UserResource
     {
-        $request->user()->fillName($request->validate(User::nameRules()))->save();
+        $request->user()->fillName($request->validate(User::nameRules(), User::NAME_MESSAGES))->save();
 
         return new UserResource($request->user());
     }

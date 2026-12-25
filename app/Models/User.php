@@ -83,6 +83,16 @@ class User extends Authenticatable
         return $this->hasMany(Activity::class);
     }
 
+    /** At least one letter, and besides letters only what names are written with, like O'Neil, Jr. */
+    public const NAME = ['string', 'max:100', 'regex:/\p{L}/u', 'not_regex:/[^\p{L}\p{M} .\'’-]/u'];
+
+    public const NAME_MESSAGES = [
+        'first_name.regex' => 'Enter a first name.',
+        'last_name.regex' => 'Enter a last name.',
+        'first_name.not_regex' => 'Use letters only, without numbers or symbols.',
+        'last_name.not_regex' => 'Use letters only, without numbers or symbols.',
+    ];
+
     /**
      * Rules for changing a name: the first and last name, or a full name.
      *
@@ -91,8 +101,8 @@ class User extends Authenticatable
     public static function nameRules(): array
     {
         return [
-            'first_name' => ['required_without:name', 'string', 'max:100', 'regex:/\p{L}/u'],
-            'last_name' => ['required_with:first_name', 'string', 'max:100', 'regex:/\p{L}/u'],
+            'first_name' => ['required_without:name', ...self::NAME],
+            'last_name' => ['required_with:first_name', ...self::NAME],
             'name' => ['required_without:first_name', 'string', 'max:200'],
         ];
     }

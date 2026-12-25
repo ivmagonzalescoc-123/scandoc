@@ -35,16 +35,16 @@ class RegistrationController extends Controller
 
         $request->merge(['phone' => $this->internationalPhone($request->input('phone'))]);
         $data = $request->validate([
-            'first_name' => ['required', 'string', 'max:100', 'regex:/\p{L}/u'],
-            'last_name' => ['required', 'string', 'max:100', 'regex:/\p{L}/u'],
-            'phone' => ['required', 'string', 'regex:/^\+[1-9]\d{7,14}$/'],
+            'first_name' => ['required', ...User::NAME],
+            'last_name' => ['required', ...User::NAME],
+            // Philippine mobile numbers are 9 and nine more digits. The app checks the length for every country.
+            'phone' => ['required', 'string', 'regex:/^\+(?:639\d{9}|(?!63)[1-9]\d{7,14})$/D'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', Password::defaults()],
             'terms_version' => ['required', Rule::in([config('membership.terms_version')])],
             'device_name' => ['required', 'string', 'max:255'],
         ], [
-            'first_name.regex' => 'Enter your first name.',
-            'last_name.regex' => 'Enter your last name.',
+            ...User::NAME_MESSAGES,
             'phone.regex' => 'Enter a mobile number like 0917 123 4567, or one that starts with + and the country code.',
             'terms_version.required' => 'Agree to the Terms and Privacy Policy to sign up.',
             'terms_version.in' => 'The Terms have changed. Update ScanDoc to sign up.',

@@ -101,7 +101,7 @@ class UserController extends Controller
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', Password::defaults(), $forStaff ? 'min:12' : 'min:8'],
             'role' => ['required', Rule::enum(UserRole::class)],
-        ]);
+        ], User::NAME_MESSAGES);
 
         $user = new User(['email' => $data['email'], 'password' => $data['password']]);
         $user->fillName($data)->forceFill(['role' => $data['role']])->save();
@@ -115,7 +115,7 @@ class UserController extends Controller
     public function update(Request $request, User $user): AdminUserResource
     {
         $this->authorizeManaging($request, $user);
-        $user->fillName($request->validate(User::nameRules()))->save();
+        $user->fillName($request->validate(User::nameRules(), User::NAME_MESSAGES))->save();
 
         return new AdminUserResource($user);
     }
