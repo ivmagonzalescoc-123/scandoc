@@ -84,11 +84,15 @@ class AccountMonitor
     }
 
     /**
-     * Notes which phone an account is used on. Called when the app logs in and
-     * whenever it checks the account.
+     * Notes when an account is used, and on which phone. Called when the app
+     * logs in and whenever it checks the account.
      */
     public function checkIn(Request $request, User $user): void
     {
+        if ($user->last_seen_at === null || $user->last_seen_at->isBefore(now()->subMinutes(5))) {
+            $user->forceFill(['last_seen_at' => now()])->saveQuietly();
+        }
+
         $visitor = Visitor::from($request);
 
         if ($visitor->device === null) {

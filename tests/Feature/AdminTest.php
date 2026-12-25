@@ -177,11 +177,72 @@ class AdminTest extends TestCase
         Sanctum::actingAs($admin);
         $ids = fn (string $query) => array_column($this->getJson("/api/admin/users?{$query}")->assertOk()->json('data'), 'id');
 
-        $this->assertSame([$permanent->id], $ids('search=ana'));
+        $this->assertSame([$permanent->id], $ids('search=ana%20cr'));
         $this->assertSame([], $ids('search=%25'));
         $this->assertSame([$weekly->id, $permanent->id], $ids('filter=premium'));
         $this->assertSame([$admin->id, $expired->id], $ids('filter=free'));
         $this->assertSame([$admin->id], $ids('filter=staff'));
+    }
+
+    public function test_members_and_staff_are_listed_apart_and_sorted_by_when_they_were_last_seen(): void
+    {
+        $early = User::factory()->create(['email' => 'early@example.com', 'password' => 'secret-pass']);
+        $late = User::factory()->create();
+        $never = User::factory()->create();
+        $moderator = User::factory()->moderator()->create();
+        $late->forceFill(['last_seen_at' => now()->subDay()])->save();
+        Sanctum::actingAs($moderator);
+        $ids = fn (string $query) => array_column($this->getJson("/api/admin/users?{$query}")->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$never->id, $late->id, $early->id], $ids('group=members&sort=registered'));
+        $this->assertSame([$moderator->id], $ids('group=staff'));
+
+        $this->postJson('/api/auth/login', ['email' => 'early@example.com', 'password' => 'secret-pass', 'device_name' => 'x'])->assertOk();
+        $this->assertSame([$early->id, $late->id, $never->id], $ids('group=members&sort=last_seen'));
+        $this->getJson('/api/admin/users?group=members&sort=last_seen')->assertJsonPath('data.2.last_seen_at', null)
+            ->assertJsonPath('data.0.last_seen_at', $early->fresh()->last_seen_at->toIso8601String());
+    }
+
+    public function test_opening_the_app_counts_as_seen(): void
+    {
+        Sanctum::actingAs($user = User::factory()->create());
+        $this->getJson('/api/me')->assertOk();
+        $this->assertTrue($user->fresh()->last_seen_at->isAfter(now()->subMinute()));
+
+        // Not written again within five minutes.
+        $seen = $user->fresh()->last_seen_at;
+        $this->travel(2)->minutes();
+        $this->getJson('/api/me')->assertOk();
+        $this->assertTrue($user->fresh()->last_seen_at->equalTo($seen));
+    }
+
+    public function test_nobody_can_change_the_main_admin(): void
+    {
+        $oldest = User::factory()->admin()->create();
+        $main = User::factory()->admin()->create(['email' => 'owner@example.com']);
+        $other = User::factory()->admin()->create();
+        $refused = function (User $as, User $target): void {
+            Sanctum::actingAs($as);
+            $url = "/api/admin/users/{$target->id}";
+            $this->getJson($url)->assertOk()->assertJsonPath('user.main_admin', true)->assertJsonPath('user.can_manage', false);
+            $this->patchJson($url, ['name' => 'Hacked'])->assertForbidden();
+            $this->postJson("{$url}/password")->assertForbidden();
+            $this->patchJson("{$url}/status", ['disabled' => true])->assertForbidden();
+            $this->patchJson("{$url}/membership", ['plan' => 'free'])->assertForbidden();
+            $this->patchJson("{$url}/role", ['role' => 'user'])->assertForbidden();
+            $this->postJson('/api/admin/vouchers', ['period' => 'weekly', 'user_ids' => [$target->id]])->assertForbidden();
+        };
+
+        // The one with ADMIN_EMAIL, or else the oldest admin.
+        config(['membership.first_admin.email' => ' Owner@example.com ']);
+        $refused($other, $main);
+        $refused($oldest, $main);
+        config(['membership.first_admin.email' => null]);
+        $refused($other, $oldest);
+
+        // The main admin still manages the others.
+        Sanctum::actingAs($oldest);
+        $this->patchJson("/api/admin/users/{$other->id}/role", ['role' => 'moderator'])->assertOk()->assertJsonPath('main_admin', false);
     }
 
     public function test_first_admin_replaces_the_password_of_whoever_took_the_email(): void

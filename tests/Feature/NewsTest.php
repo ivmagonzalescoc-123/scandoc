@@ -1,0 +1,184 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\PlanPeriod;
+use App\Models\Banner;
+use App\Models\Discount;
+use App\Models\Memo;
+use App\Models\Release;
+use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class NewsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** A real 2 by 1 pixel JPEG, because the server has no GD to make one. */
+    private function picture(string $name = 'promo.jpg'): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent($name, base64_decode(
+            '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AR//Z'
+        ));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function discount(array $changes = []): array
+    {
+        return ['name' => 'New Year', 'percent' => 30, 'period' => null, 'first_time_only' => false, ...$changes];
+    }
+
+    public function test_a_first_year_costs_20_percent_less(): void
+    {
+        $this->getJson('/api/news')->assertOk()
+            ->assertJsonPath('prices.monthly.price_cents', 12900)->assertJsonPath('prices.monthly.offer', null)
+            ->assertJsonPath('prices.yearly.full_cents', 154800)->assertJsonPath('prices.yearly.price_cents', 123800)
+            ->assertJsonPath('prices.yearly.offer', 'First-time subscribers')
+            ->assertJsonPath('memos', [])->assertJsonPath('banners', [])->assertJsonPath('release', null);
+
+        $user = User::factory()->create();
+        $yearly = fn () => $this->withToken($user->createToken('phone')->plainTextToken)->getJson('/api/news')->json('prices.yearly.price_cents');
+        $user->grantPremium(PlanPeriod::Weekly, 'voucher');
+        $this->assertSame(123800, $yearly());
+        $user->grantPremium(PlanPeriod::Monthly, 'voucher');
+        $this->app['auth']->forgetGuards();
+        $this->assertSame(154800, $yearly());
+
+        // Staff see the price for that person.
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $this->getJson("/api/admin/users/{$user->id}")->assertJsonPath('prices.yearly.price_cents', 154800);
+    }
+
+    public function test_the_largest_discount_counts_while_it_runs(): void
+    {
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $id = $this->postJson('/api/admin/discounts', $this->discount([
+            'starts_at' => now()->addDay()->setTimezone('Asia/Manila')->toIso8601String(), 'ends_at' => now()->addDays(3)->toIso8601String(),
+        ]))->assertCreated()->assertJsonPath('status', 'planned')->json('id');
+        $prices = fn () => $this->getJson('/api/news')->json('prices');
+        $this->assertSame([12900, 123800], array_column($prices(), 'price_cents'));
+
+        $this->travel(25)->hours();
+        // 129 less 30% is 90.30, shown in whole pesos.
+        $this->assertSame([9000, 108400], array_column($prices(), 'price_cents'));
+        $this->assertSame('New Year', $prices()['yearly']['offer']);
+        $this->patchJson("/api/admin/discounts/$id", ['disabled' => true])->assertJsonPath('status', 'off');
+        $this->assertSame(12900, $prices()['monthly']['price_cents']);
+        $this->patchJson("/api/admin/discounts/$id", ['disabled' => false])->assertJsonPath('status', 'active');
+        $this->travel(3)->days();
+        $this->assertSame(12900, $prices()['monthly']['price_cents']);
+        $this->getJson('/api/admin/discounts')->assertJsonPath('data.0.status', 'ended')->assertJsonPath('meta.total', 2);
+
+        $this->deleteJson("/api/admin/discounts/$id")->assertNoContent();
+        $this->assertSame(1, Discount::count());
+    }
+
+    public function test_a_discount_must_make_sense(): void
+    {
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        foreach ([['percent' => 0], ['percent' => 91], ['period' => 'weekly'], ['name' => ''], ['ends_at' => now()->subDay()->toIso8601String()]] as $wrong) {
+            $this->postJson('/api/admin/discounts', $this->discount($wrong))->assertJsonValidationErrors(array_key_first($wrong));
+        }
+    }
+
+    public function test_memos_reach_people_with_an_account(): void
+    {
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $id = $this->postJson('/api/admin/memos', ['title' => 'Holiday', 'body' => 'We are away until Monday.'])->assertCreated()->json('id');
+        $this->getJson('/api/news')->assertJsonPath('memos.0.title', 'Holiday');
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/news')->assertJsonPath('memos', []);
+
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $this->deleteJson("/api/admin/memos/$id")->assertNoContent();
+        $this->getJson('/api/news')->assertJsonPath('memos', []);
+    }
+
+    public function test_banners_are_shown_to_everyone_until_they_end(): void
+    {
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $post = fn (array $data) => $this->post('/api/admin/banners', $data, ['Accept' => 'application/json']);
+        $id = $post(['picture' => $this->picture(), 'link' => 'https://example.com/promo', 'days' => 7])
+            ->assertCreated()->assertJsonPath('width', 2)->assertJsonPath('height', 1)->assertJsonMissingPath('image')->json('id');
+        $post(['picture' => $this->picture(), 'link' => 'javascript:alert(1)'])->assertJsonValidationErrors('link');
+        $post(['picture' => UploadedFile::fake()->createWithContent('x.jpg', '<?php')])->assertJsonValidationErrors('picture');
+
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/news')->assertJsonPath('banners.0.id', $id)->assertJsonCount(1, 'banners')->assertJsonMissingPath('banners.0.image');
+        $this->get("/api/banners/$id")->assertOk()->assertHeader('Content-Type', 'image/jpeg')
+            ->assertContent($this->picture()->getContent());
+        $this->travel(8)->days();
+        $this->getJson('/api/news')->assertJsonPath('banners', []);
+
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $this->deleteJson("/api/admin/banners/$id")->assertNoContent();
+        $this->assertSame(0, Banner::count());
+    }
+
+    public function test_the_news_is_read_from_the_database_once_a_minute(): void
+    {
+        $reads = 0;
+        DB::listen(function (QueryExecuted $query) use (&$reads): void {
+            $reads++;
+        });
+
+        $this->getJson('/api/news')->assertOk();
+        $this->assertGreaterThan(0, $reads);
+        $reads = 0;
+        $first = $this->getJson('/api/news')->assertOk()->json();
+        $this->assertSame(0, $reads);
+
+        // What staff change shows right away.
+        Release::create(['version' => '9.0.0', 'link' => 'https://example.com/app.apk']);
+        $this->assertNull($first['release']);
+        $this->getJson('/api/news')->assertJsonPath('release.version', '9.0.0');
+
+        // Anything else within a minute.
+        $reads = 0;
+        $this->travel(61)->seconds();
+        $this->getJson('/api/news')->assertOk();
+        $this->assertGreaterThan(0, $reads);
+    }
+
+    public function test_the_newest_release_is_announced(): void
+    {
+        Sanctum::actingAs(User::factory()->moderator()->create());
+        $this->postJson('/api/admin/releases', ['version' => 'new', 'link' => 'https://example.com'])->assertJsonValidationErrors('version');
+        $this->postJson('/api/admin/releases', ['version' => '0.3.0', 'link' => 'http://example.com'])->assertJsonValidationErrors('link');
+        $this->postJson('/api/admin/releases', ['version' => '0.3.0', 'link' => 'https://example.com/3.apk'])->assertCreated();
+        $id = $this->postJson('/api/admin/releases', ['version' => '0.3.1', 'link' => 'https://example.com/31.apk', 'notes' => 'Faster'])->json('id');
+        $this->getJson('/api/news')->assertJsonPath('release.version', '0.3.1')->assertJsonPath('release.notes', 'Faster');
+        $this->deleteJson("/api/admin/releases/$id")->assertNoContent();
+        $this->getJson('/api/news')->assertJsonPath('release.version', '0.3.0');
+    }
+
+    #[DataProvider('staffPages')]
+    public function test_only_staff_can_change_the_news(string $page): void
+    {
+        Memo::create(['title' => 'x', 'body' => 'x']);
+        Banner::create(['image' => 'x', 'width' => 1, 'height' => 1]);
+        Release::create(['version' => '1.0.0', 'link' => 'https://example.com']);
+
+        $this->getJson("/api/admin/$page")->assertUnauthorized();
+        Sanctum::actingAs(User::factory()->create());
+        $this->getJson("/api/admin/$page")->assertForbidden();
+        $this->postJson("/api/admin/$page")->assertForbidden();
+        $this->deleteJson("/api/admin/$page/1")->assertForbidden();
+    }
+
+    /**
+     * @return list<array{string}>
+     */
+    public static function staffPages(): array
+    {
+        return [['discounts'], ['memos'], ['banners'], ['releases']];
+    }
+}

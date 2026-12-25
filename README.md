@@ -26,6 +26,10 @@ All responses are JSON. Send `Accept: application/json`, and `Authorization: Bea
 | POST | `/api/auth/register` | `first_name, last_name, phone, email, password (min 8), terms_version, device_name` | 202 `{ sign_up, email }` and a code by email; or 201 `{ token, user }` while [Email codes](#email-codes) are not set up |
 | POST | `/api/auth/register/verify` | `sign_up, code` | 201 `{ token, user }` |
 | POST | `/api/auth/login` | `email, password, device_name` | `{ token, user }` |
+| POST | `/api/auth/password/forgot` | `email` | 202 `{ reset, email }` and a code by email. The same answer for an email without an account; 503 while [Email codes](#email-codes) are not set up |
+| POST | `/api/auth/password/reset` | `reset, code, password (min 8), device_name` | `{ token, user }`, logs out every other device |
+| GET | `/api/news` | | `{ prices, memos, banners, release }`, what the app shows when it opens. With a token the prices are for that person and memos are included |
+| GET | `/api/banners/{id}` | | the picture (JPEG) |
 | POST 🔒 | `/api/auth/logout` | | 204, revokes this token |
 | GET 🔒 | `/api/me` | | `user` |
 | PATCH 🔒 | `/api/me` | `first_name, last_name` | `user` |
@@ -40,26 +44,45 @@ All responses are JSON. Send `Accept: application/json`, and `Authorization: Bea
 
 `user` is `{ id, name, first_name, last_name, phone, email, role, terms_accepted, avatar_version, membership: { plan: free|premium, period, expires_at } }`. Permanent Premium has
 no `expires_at`. `avatar_version` changes with every new photo and is null without one. Sign-up and login are limited per email and
-per address. A code works for 10 minutes and 5 tries, and one email gets at most 5 codes an hour.
+per address. A code works for 10 minutes and 5 tries, and one email gets at most 5 codes an hour
+(for passwords also 10 a day).
 
 `terms_version` must be the one in `config/membership.php`. The text is in the app (`lib/terms.dart`); when it changes,
 change the version in both places, and everyone is asked to agree again.
 
 ### Staff
 
-`role` is `user`, `moderator` or `admin`. Moderators manage regular users only; admins manage everyone but themselves.
+`role` is `user`, `moderator` or `admin`. Moderators manage regular users only; admins manage everyone but themselves
+and the main admin.
 All paths start with `/api/admin`; see `routes/api.php`.
 
 | | Moderator | Admin |
 |---|:-:|:-:|
 | See users, subscriptions and counts | ✓ | ✓ |
 | Change names, reset passwords (random, shown once), disable or enable accounts, change Premium | users only | ✓ |
-| Create and turn off vouchers | ✓ | ✓ |
+| Create, export and turn off vouchers, or give one to chosen accounts (their Premium starts right away) | ✓ | ✓ |
+| Make discounts, send memos, put up banners, announce a new version of the app | ✓ | ✓ |
 | See sign-ups, logins, addresses and phones; block a phone or an address | ✓ | ✓ |
 | Create accounts, change roles, see revenue and amounts paid | | ✓ |
 
 The first admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12 characters or more):
 `php artisan app:create-first-admin`. It does nothing once an admin exists.
+The admin with `ADMIN_EMAIL` is the **main admin**, whose account no other admin can change. If nobody has that email, it
+is the oldest admin.
+
+### Prices and discounts
+
+The full prices are in `config/membership.php`. Discounts take a percentage off one plan or all of them, for everyone or
+only for first-time subscribers, meaning people who never had a month, a year or permanent Premium. The largest one
+counts (`Pricing`). They only change the prices shown: people still pay staff and get a voucher, so check the price on
+the account's page under Admin > Users first. The 20% off a first year is made by a migration and can be turned off.
+
+### Speed
+
+`GET /api/news` is asked for every time the app opens. What is the same for everyone (`News`) is kept for a minute in the
+server's own file cache, and forgotten as soon as staff change something. One server doesn't need Redis for this. With more
+than one, a change could take up to a minute to show everywhere, and the limits on logins would count per server: then set
+`CACHE_STORE` to a shared cache.
 
 ### Activity and blocks
 
@@ -78,8 +101,10 @@ or a new signing key. Many people can share one address on mobile networks: pref
 
 ## Email codes
 
-Sign-ups are confirmed with a code sent from a Gmail account through the Gmail API, because Render's free plan blocks the
-usual mail ports. Without `GOOGLE_REFRESH_TOKEN`, accounts are made without a code and shown as not checked.
+Sign-ups and forgotten passwords are confirmed with a code sent from a Gmail account through the Gmail API, because Render's free plan blocks the
+usual mail ports. Without `GOOGLE_REFRESH_TOKEN`, accounts are made without a code and shown as not checked,
+and only staff can reset a forgotten password. Staff can reset theirs by email too, so `ADMIN_EMAIL` must be a mailbox
+that only the admin can open.
 
 1. In [Google Cloud](https://console.cloud.google.com), choose the project and enable the **Gmail API**.
 2. Under **Google Auth Platform**, set the audience to External and **publish the app** ("In production"). While it is in

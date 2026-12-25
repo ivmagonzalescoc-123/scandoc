@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\SubscriptionEvent;
 use App\Models\Voucher;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -25,6 +26,10 @@ class VoucherResource extends JsonResource
             'expires_at' => $this->expires_at?->toIso8601String(),
             'disabled' => $this->disabled_at !== null,
             'redeemable' => $this->isRedeemable(),
+            // Who got it, if staff gave it to chosen people instead of sharing the code.
+            'given_to' => $this->given
+                ? $this->subscriptionEvents->map(fn (SubscriptionEvent $event) => $event->user?->name ?? 'Deleted account')
+                : null,
             'created_by' => $this->creator?->name,
             'created_at' => $this->created_at->toIso8601String(),
         ];

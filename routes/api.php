@@ -3,7 +3,9 @@
 use App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AvatarController;
+use App\Http\Controllers\Api\NewsController;
 use App\Http\Controllers\Api\PasswordController;
+use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\RegistrationController;
 use App\Http\Controllers\Api\SubscriptionController;
@@ -16,6 +18,13 @@ Route::middleware(RefuseBlocked::class)->group(function () {
     Route::post('/auth/register', [RegistrationController::class, 'store'])->middleware('throttle:register');
     Route::post('/auth/register/verify', [RegistrationController::class, 'verify'])->middleware('throttle:verify');
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
+    Route::post('/auth/password/forgot', [PasswordResetController::class, 'store'])->middleware('throttle:forgot-password');
+    Route::post('/auth/password/reset', [PasswordResetController::class, 'update'])->middleware('throttle:verify');
+});
+
+Route::middleware('throttle:news')->group(function () {
+    Route::get('/news', [NewsController::class, 'show']);
+    Route::get('/banners/{banner}', [NewsController::class, 'banner'])->whereNumber('banner');
 });
 
 Route::middleware(['auth:sanctum', 'active', 'throttle:api', RefuseBlocked::class])->group(function () {
@@ -52,8 +61,14 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api', RefuseBlocked::clas
         Route::delete('/blocks/{block}', [Admin\BlockController::class, 'destroy']);
 
         Route::get('/vouchers', [Admin\VoucherController::class, 'index']);
+        Route::get('/vouchers/export', [Admin\VoucherController::class, 'export']);
         Route::post('/vouchers', [Admin\VoucherController::class, 'store']);
         Route::patch('/vouchers/{voucher}', [Admin\VoucherController::class, 'update']);
+
+        Route::apiResource('discounts', Admin\DiscountController::class)->except('show');
+        Route::apiResource('memos', Admin\MemoController::class)->only(['index', 'store', 'destroy']);
+        Route::apiResource('banners', Admin\BannerController::class)->only(['index', 'store', 'destroy']);
+        Route::apiResource('releases', Admin\ReleaseController::class)->only(['index', 'store', 'destroy']);
 
         Route::middleware('role:admin')->group(function () {
             Route::post('/users', [Admin\UserController::class, 'store']);

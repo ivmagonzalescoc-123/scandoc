@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['code', 'period', 'max_uses', 'expires_at'])]
 class Voucher extends Model
@@ -28,6 +29,7 @@ class Voucher extends Model
             'used_count' => 'integer',
             'expires_at' => 'datetime',
             'disabled_at' => 'datetime',
+            'given' => 'boolean',
         ];
     }
 
@@ -37,6 +39,16 @@ class Voucher extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * The people it gave Premium to.
+     *
+     * @return HasMany<SubscriptionEvent, $this>
+     */
+    public function subscriptionEvents(): HasMany
+    {
+        return $this->hasMany(SubscriptionEvent::class);
     }
 
     public function isRedeemable(): bool

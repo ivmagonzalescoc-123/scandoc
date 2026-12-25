@@ -5,10 +5,10 @@
     <tr>
         <td style="padding:32px">
             <p style="margin:0 0 20px;font-size:20px;font-weight:bold">ScanDoc</p>
-            <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Hi {{ $firstName }}, enter this code in the app to finish signing up:</p>
+            <p style="margin:0 0 16px;font-size:16px;line-height:1.5">Hi {{ $firstName }}, enter this code in the app to {{ $purpose }}:</p>
             <p style="margin:0 0 16px;font-size:34px;font-weight:bold;letter-spacing:8px;color:#075f87">{{ $code }}</p>
             <p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#47597a">It works for {{ $minutes }} minutes. Don’t share it with anyone; ScanDoc staff never ask for it.</p>
-            <p style="margin:0;font-size:14px;line-height:1.5;color:#47597a">If you didn’t sign up, ignore this email and no account is made.</p>
+            <p style="margin:0;font-size:14px;line-height:1.5;color:#47597a">{{ $otherwise }}</p>
         </td>
     </tr>
 </table>

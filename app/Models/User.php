@@ -47,6 +47,7 @@ class User extends Authenticatable
             'role' => UserRole::class,
             'disabled_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
+            'last_seen_at' => 'datetime',
         ];
     }
 
@@ -148,11 +149,28 @@ class User extends Authenticatable
     }
 
     /**
-     * Admins manage every other account; moderators manage regular users only.
+     * The owner of ScanDoc: the admin with ADMIN_EMAIL, or the oldest admin if
+     * nobody has it. No other admin can change this account.
+     */
+    public function isMainAdmin(): bool
+    {
+        if (! $this->isAdmin()) {
+            return false;
+        }
+
+        $admins = fn () => self::where('role', UserRole::Admin);
+        $email = strtolower(trim((string) config('membership.first_admin.email')));
+
+        return $this->is($admins()->where('email', $email)->first() ?? $admins()->oldest('id')->first());
+    }
+
+    /**
+     * Admins manage every other account except the main admin's; moderators
+     * manage regular users only.
      */
     public function canManage(User $user): bool
     {
-        if ($this->is($user)) {
+        if ($this->is($user) || $user->isMainAdmin()) {
             return false;
         }
 

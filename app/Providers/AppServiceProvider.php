@@ -77,8 +77,15 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(40)->by("register-hour:{$ip($request)}"),
         ]);
 
-        // Each sign-up also allows only a few tries for its code.
+        RateLimiter::for('forgot-password', fn (Request $request) => [
+            Limit::perMinute(10)->by("forgot-password:{$ip($request)}"),
+            Limit::perHour(40)->by("forgot-password-hour:{$ip($request)}"),
+        ]);
+
+        // Each sign-up and password reset also allows only a few tries for its code.
         RateLimiter::for('verify', fn (Request $request) => Limit::perMinute(20)->by("verify:{$ip($request)}"));
+
+        RateLimiter::for('news', fn (Request $request) => Limit::perMinute(120)->by("news:{$ip($request)}"));
 
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?: $ip($request)));
     }

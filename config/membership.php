@@ -7,16 +7,17 @@ return [
     | Prices
     |--------------------------------------------------------------------------
     |
-    | Recorded as revenue when someone buys Premium. Keep these in step with
-    | the prices shown in the app until real in-app purchases report them.
+    | The full prices. A year is 12 months. Staff make discounts in the app, and
+    | the app gets the result. It shows its own copy of these (PlanPrice in
+    | lib/models.dart) until it has been online once, so change both.
     |
     */
 
     'currency' => 'PHP',
 
     'price_cents' => [
-        'monthly' => 14900,
-        'yearly' => 143000,
+        'monthly' => 12900,
+        'yearly' => 154800,
     ],
 
     /*

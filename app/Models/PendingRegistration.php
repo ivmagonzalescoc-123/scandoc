@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ConfirmedByCode;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,11 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Hidden(['token', 'code', 'password'])]
 class PendingRegistration extends Model
 {
-    use MassPrunable;
-
-    public const MINUTES = 10;
-
-    public const MAX_ATTEMPTS = 5;
+    use ConfirmedByCode, MassPrunable;
 
     /**
      * Get the attributes that should be cast.
@@ -43,18 +40,5 @@ class PendingRegistration extends Model
     public function prunable(): Builder
     {
         return static::where('expires_at', '<', now());
-    }
-
-    public static function hashToken(string $token): string
-    {
-        return hash('sha256', $token);
-    }
-
-    /**
-     * With the app key, so the short codes can't be worked out from the database.
-     */
-    public static function hashCode(string $code, string $token): string
-    {
-        return hash_hmac('sha256', "$token|$code", (string) config('app.key'));
     }
 }

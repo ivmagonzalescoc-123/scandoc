@@ -11,6 +11,7 @@ use App\Http\Resources\DeviceResource;
 use App\Http\Resources\SubscriptionEventResource;
 use App\Models\Activity;
 use App\Models\User;
+use App\Support\Pricing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,7 +30,9 @@ class UserController extends Controller
     {
         $data = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
+            'group' => ['nullable', Rule::in(['members', 'staff'])],
             'filter' => ['nullable', Rule::in(['all', 'premium', 'free', 'disabled', 'staff'])],
+            'sort' => ['nullable', Rule::in(['registered', 'last_seen'])],
         ]);
 
         $users = User::query()
@@ -45,6 +48,17 @@ class UserController extends Controller
             'staff' => $users->whereIn('role', [UserRole::Admin, UserRole::Moderator]),
             default => null,
         };
+
+        match ($data['group'] ?? null) {
+            'members' => $users->where('role', UserRole::User),
+            'staff' => $users->where('role', '!=', UserRole::User),
+            default => null,
+        };
+
+        // Accounts that were never used come last.
+        if (($data['sort'] ?? null) === 'last_seen') {
+            $users->latest('last_seen_at');
+        }
 
         return AdminUserResource::collection($users->latest('id')->paginate(30));
     }
@@ -67,6 +81,7 @@ class UserController extends Controller
 
         return response()->json([
             'user' => new AdminUserResource($user),
+            'prices' => Pricing::for($user),
             'events' => SubscriptionEventResource::collection(
                 $user->subscriptionEvents()->with(['user', 'actor', 'voucher'])->latest('id')->limit(20)->get()
             ),

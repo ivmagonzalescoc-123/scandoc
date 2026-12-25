@@ -3,7 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Models\Banner;
 use App\Models\Block;
+use App\Models\Discount;
+use App\Models\Memo;
+use App\Models\Release;
 use App\Models\User;
 use App\Models\Voucher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -66,6 +70,10 @@ class SecurityTest extends TestCase
                 '{voucher}' => Voucher::factory()->create()->id,
                 '{activity}' => 1,
                 '{block}' => Block::firstOrCreate(['type' => 'ip', 'value' => '9.9.9.9'])->id,
+                '{discount}' => Discount::value('id'),
+                '{memo}' => Memo::firstOrCreate(['title' => 'x', 'body' => 'x'])->id,
+                '{banner}' => Banner::firstOrCreate(['image' => 'x', 'width' => 1, 'height' => 1])->id,
+                '{release}' => Release::firstOrCreate(['version' => '1.0.0', 'link' => 'https://example.com'])->id,
             ]);
             $this->json($route->methods()[0], $uri)->assertForbidden();
             $checked++;

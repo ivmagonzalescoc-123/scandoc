@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\PlanPeriod;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Support\Pricing;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -33,7 +34,7 @@ class SubscriptionController extends Controller
         $user->grantPremium(
             PlanPeriod::from($data['period']),
             'purchase',
-            amountCents: config("membership.price_cents.{$data['period']}"),
+            amountCents: Pricing::for($user)[$data['period']]['price_cents'],
         );
 
         return new UserResource($user);

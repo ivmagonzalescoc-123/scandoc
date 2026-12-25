@@ -13,7 +13,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -60,14 +59,7 @@ class RegistrationController extends Controller
         RateLimiter::hit($limit, 3600);
 
         PendingRegistration::where('expires_at', '<', now()->subDay())->delete();
-        $token = Str::random(40);
-        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        $pending = PendingRegistration::create([
-            ...$data,
-            'token' => PendingRegistration::hashToken($token),
-            'code' => PendingRegistration::hashCode($code, $token),
-            'expires_at' => now()->addMinutes(PendingRegistration::MINUTES),
-        ]);
+        [$pending, $token, $code] = PendingRegistration::createWithCode($data);
 
         try {
             Mail::mailer('gmail')->to($data['email'])->send(new VerificationCode($data['first_name'], $code));
@@ -90,20 +82,7 @@ class RegistrationController extends Controller
             'code' => ['required', 'string', 'max:10'],
             'device_name' => ['required', 'string', 'max:255'],
         ]);
-        $pending = PendingRegistration::where('token', PendingRegistration::hashToken($data['sign_up']))
-            ->where('expires_at', '>', now())->first();
-
-        // Counted before checking, so guesses sent at the same time all count.
-        $counted = $pending !== null && PendingRegistration::whereKey($pending->id)
-            ->where('attempts', '<', PendingRegistration::MAX_ATTEMPTS)->increment('attempts') === 1;
-
-        if (! $counted) {
-            throw ValidationException::withMessages(['code' => ['This code no longer works. Ask for a new one.']]);
-        }
-
-        if (! hash_equals($pending->code, PendingRegistration::hashCode(trim($data['code']), $data['sign_up']))) {
-            throw ValidationException::withMessages(['code' => ['That code isn’t right. Check the newest email from ScanDoc.']]);
-        }
+        $pending = PendingRegistration::findByCode($data['sign_up'], $data['code']);
 
         // Only one request can remove it, so a code makes one account.
         if (PendingRegistration::whereKey($pending->id)->delete() !== 1 || User::where('email', $pending->email)->exists()) {
